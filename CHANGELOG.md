@@ -5,6 +5,11 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.8] - 2026-12-11
+
+Web-only release: the CLI is unchanged apart from the version number, and the
+User-Agent now reads `urlreporter/1.1.8`.
+
 ## [1.1.7] - 2026-12-11
 
 Security fixes from a second audit of the web app, in code the CLI shares. The
