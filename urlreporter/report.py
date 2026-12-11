@@ -752,7 +752,14 @@ def _render_registration_html(reg) -> list[str]:
 # run of exactly the same length. Without the lookarounds "``<img>```" counted
 # as a span here (two backticks, then the first two of three) while a renderer
 # saw no span at all, so the <img> went out unescaped.
-_MD_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", re.DOTALL)
+#
+# On one line only. A renderer splits text into blocks before it pairs
+# backticks, so a "span" from one line into the next is no span when the next
+# line starts a block of its own ("# …", "- …", or anything after a blank
+# line): with re.DOTALL here, "`x\n# <img onerror=…> `" kept its <img> raw and
+# a renderer drew it as a live tag inside a heading. A real span that wraps
+# a line now has its `<` escaped, which costs a visible backslash at most.
+_MD_CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 
 
 def _md_escape(text: str) -> str:
@@ -1078,6 +1085,9 @@ _HTML_CSS = """
   --raised: #131a33;
   --border: #1f2b4d;
   --border-strong: #2c3a64;
+  --tip-bg: #f7f3e8;
+  --tip-text: #1f2430;
+  --tip-border: #e2d9c4;
   --text: #eef1f8;
   --mute: #8e9ab8;
   --faint: #5f6a85;
@@ -1263,9 +1273,9 @@ td:last-child { overflow-wrap: anywhere; }
   left: 0;
   width: max-content;
   max-width: 280px;
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border-strong);
+  background: var(--tip-bg);
+  color: var(--tip-text);
+  border: 1px solid var(--tip-border);
   padding: 8px 12px;
   border-radius: 8px;
   font-family: var(--sans);
@@ -1281,7 +1291,7 @@ td:last-child { overflow-wrap: anywhere; }
   display: none;
   pointer-events: none;
   z-index: 5;
-  box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 12px 24px -10px rgba(0, 0, 0, 0.45);
 }
 .reg-info:hover .reg-info-tip,
 .reg-info:focus-visible .reg-info-tip { display: block; }

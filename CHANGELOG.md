@@ -5,6 +5,24 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.7] - 2026-12-11
+
+Security fixes from a second audit of the web app, in code the CLI shares. The
+version tracks the web app's 1.1.7 (1.1.4 to 1.1.6 were web-only releases), and
+the User-Agent now reads `urlreporter/1.1.7`.
+
+### Fixed
+
+- **The crt.sh check could report a live site as having no valid certificate.** For a busy domain crt.sh returns a capped slice of its oldest certificates, which read as "all expired" and graded C. When that answer holds no current certificate, current ones are now asked for separately, from crt.sh and then CertSpotter. (Shipped in the web app's 1.1.6.)
+
+### Security
+
+- **A scanned site could exhaust memory through its security.txt.** The 64 KiB read limit was checked only after each received chunk had been decompressed in full, so a small gzip body (or a doubly-gzipped one) inflated to hundreds of MB. security.txt is now requested uncompressed, and the reader inflates at most one gzip or deflate layer itself, never past its limit.
+- **Redirect bodies are read only up to 64 KiB.** httpx keeps every hop's body, and at the full 8 MiB cap a 20-hop chain held 160 MiB. (The web app's other SSRF changes this release do not apply to the CLI, which may scan internal hosts on purpose.)
+- **A very long hostname made one scan send hundreds of DNS queries.** Email authentication and CAA now walk at most 10 parent names, keeping the closest and those nearest the apex.
+- **The Markdown report could carry raw HTML across a line break** inside text in backticks. Code spans are now recognised on one line only.
+- **The error log rolls over at 10 MB,** keeping five old pieces, instead of growing without limit.
+
 ## [1.1.3] - 2026-10-07
 
 Security fixes from an audit of the web app, in code the CLI shares. The version

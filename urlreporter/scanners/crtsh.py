@@ -15,6 +15,10 @@ from .base import Finding, ScanResult
 log = logging.getLogger(__name__)
 
 CRTSH_API = "https://crt.sh/?q={host}&output=json"
+# The same query without expired certificates. For a busy domain crt.sh caps
+# the full answer and returns its oldest rows: for aave.com, 3,416 rows all
+# from 2021 or earlier, while this query lists 288 current certificates.
+CRTSH_UNEXPIRED_API = "https://crt.sh/?q={host}&output=json&exclude=expired"
 CRTSH_REPORT = "https://crt.sh/?q={host}"
 CERTSPOTTER_API = (
     # include_subdomains=true matches crt.sh's substring-search behavior:
@@ -134,6 +138,8 @@ class CrtShScanner:
                 continue
             if source == "crt.sh":
                 _crtsh_failed_at = None
+                if certs and not _has_current(certs):
+                    certs = certs + await _unexpired_supplement(host, client)
             return _grade(certs, link=link, source=source, crtsh_skipped=resting)
 
         log.error("Both CT sources failed for %s: %s", host, "; ".join(errors))
@@ -158,14 +164,19 @@ class _SourceFailed(Exception):
     """Raised internally when a single CT source exhausts retries / errors."""
 
 
-async def _fetch_crtsh(host: str, client: httpx.AsyncClient) -> list[dict[str, Any]]:
-    """Fetch normalized cert records from crt.sh. Raises _SourceFailed on any failure."""
-    url_to_get = CRTSH_API.format(host=quote(host, safe=""))
+async def _fetch_crtsh(host: str, client: httpx.AsyncClient, *,
+                       unexpired_only: bool = False) -> list[dict[str, Any]]:
+    """Fetch normalized cert records from crt.sh. Raises _SourceFailed on any failure.
+
+    `unexpired_only` asks for current certificates alone, in one attempt: it
+    is the follow-up `_unexpired_supplement` makes, which has a fallback."""
+    template = CRTSH_UNEXPIRED_API if unexpired_only else CRTSH_API
+    url_to_get = template.format(host=quote(host, safe=""))
     try:
         resp = await retry_request(
             lambda: client.get(url_to_get, timeout=CRTSH_TIMEOUT),
             label="crt.sh", logger=log,
-            backoffs=CRTSH_BACKOFFS,
+            backoffs=() if unexpired_only else CRTSH_BACKOFFS,
             # crt.sh under load returns 404 for valid queries; retry it.
             treat_404_as_transient=True,
             retry_timeouts=False,
@@ -187,6 +198,49 @@ async def _fetch_crtsh(host: str, client: httpx.AsyncClient) -> list[dict[str, A
         raise _SourceFailed("unexpected response shape (not a JSON array)")
 
     return data
+
+
+def _is_unexpired(cert: Any) -> bool:
+    if not isinstance(cert, dict):
+        return False
+    expires = _parse_ts(cert.get("not_after"))
+    return expires is not None and expires >= datetime.now(timezone.utc)
+
+
+def _has_current(certs: list[Any]) -> bool:
+    """Whether `_grade` would find a current certificate: one issued in the
+    last LOOKBACK_DAYS or one not yet expired. Without either it reports
+    "all expired", which is when crt.sh's answer may be a capped old slice."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=LOOKBACK_DAYS)
+    for c in certs:
+        if not isinstance(c, dict):
+            continue
+        issued = _parse_ts(c.get("entry_timestamp")) or _parse_ts(c.get("not_before"))
+        if (issued and issued >= cutoff) or _is_unexpired(c):
+            return True
+    return False
+
+
+async def _unexpired_supplement(host: str, client: httpx.AsyncClient) -> list[dict[str, Any]]:
+    """Current certificates for `host`, asked for separately.
+
+    crt.sh's full answer can be a capped slice of the oldest rows, which
+    holds no current certificate however many the host has, and the result
+    page then said "all expired; none issued in the last 90 days" about a
+    live HTTPS site. crt.sh again with expired ones excluded, then
+    CertSpotter (which lists unexpired certificates only), one quick attempt
+    each. Empty when neither answers, which leaves the verdict as it was."""
+    for label, fetch in (
+        ("crt.sh (unexpired)", lambda: _fetch_crtsh(host, client, unexpired_only=True)),
+        ("CertSpotter", lambda: _fetch_certspotter_quickly(host, client)),
+    ):
+        try:
+            certs = await fetch()
+        except _SourceFailed as e:
+            log.warning("%s failed for %s: %s", label, host, e)
+            continue
+        return [c for c in certs if _is_unexpired(c)]
+    return []
 
 
 async def _fetch_certspotter_quickly(host: str, client: httpx.AsyncClient) -> list[dict[str, Any]]:

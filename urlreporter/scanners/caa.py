@@ -32,8 +32,10 @@ def _parent_domains(host: str) -> list[str]:
     but CAA does. Briefly giving CAA the DMARC boundary made it report "No CAA
     records on this domain or any ancestor" for hosts whose issuance *is*
     restricted — false, and false in the reassuring direction.
+
+    Bounded (`publicsuffix.bounded_walk`): names are queried one at a time.
     """
-    return publicsuffix.ancestor_domains(host)
+    return publicsuffix.bounded_walk(publicsuffix.ancestor_domains(host))
 
 
 def _decode_caa(rdata: str) -> tuple[int, str, str] | None:

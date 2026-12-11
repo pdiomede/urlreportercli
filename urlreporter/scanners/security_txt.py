@@ -150,10 +150,14 @@ class SecurityTxtScanner:
             candidate = f"https://{authority}{path}"
             try:
                 # Streamed: the body is read below, only when it is the file
-                # we want and only up to MAX_BODY_BYTES.
+                # we want and only up to MAX_BODY_BYTES. Uncompressed asked
+                # for, since a file this small gains nothing from gzip;
+                # `read_body` still decodes one layer, bounded, from a
+                # server that sends it anyway.
                 return await retry_request(
                     lambda: client.send(
-                        client.build_request("GET", candidate, timeout=15.0),
+                        client.build_request("GET", candidate, timeout=15.0,
+                                             headers={"Accept-Encoding": "identity"}),
                         stream=True, follow_redirects=True,
                     ),
                     label=f"{self.name} GET {path}", logger=log,

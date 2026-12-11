@@ -43,8 +43,10 @@ def _parent_domains(host: str) -> list[str]:
     inherited the registry's SPF as if it were its own — scoring for email
     authentication it had never configured — and `co.za`'s MX suppressed the
     "not a mail-sending host" link-out that should have applied.
+
+    Bounded (`publicsuffix.bounded_walk`): each name costs three DoH queries.
     """
-    return publicsuffix.parent_domains(host)
+    return publicsuffix.bounded_walk(publicsuffix.parent_domains(host))
 
 
 async def _doh_answers(client: httpx.AsyncClient, name: str, rrtype: str, *, label: str) -> list[dict]:

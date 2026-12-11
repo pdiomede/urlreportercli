@@ -192,7 +192,25 @@ _BLOCKED_HOSTS = frozenset({
 })
 
 
+# Public addresses the web surface must not reach either, from
+# SSRF_EXTRA_BLOCKED: chiefly the server's own. A connection from the server to
+# its own public address arrives on the loopback interface, which firewalls
+# usually let through, so a service a firewall hides from the internet would
+# answer a scan of that address. Set once at import by `web`; the CLI never
+# calls the SSRF gate, so it never sets this.
+_EXTRA_BLOCKED: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
+
+
+def set_extra_blocked(
+    networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+) -> None:
+    global _EXTRA_BLOCKED
+    _EXTRA_BLOCKED = tuple(networks)
+
+
 def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if any(ip.version == net.version and ip in net for net in _EXTRA_BLOCKED):
+        return True
     return (
         ip.is_private
         or ip.is_loopback

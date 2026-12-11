@@ -299,23 +299,24 @@ class RPKIScanner:
         )
         route.status = str(data.get("status") or "unknown").lower()
 
+    async def holder_name(self, asn: str, client: httpx.AsyncClient) -> str | None:
+        """Who operates an AS, or None. Best effort: never raises for a failed
+        lookup. Also used by `visitors`, for the network a scan came from."""
+        try:
+            # quick: this only names the operator, and with the default
+            # 3/8/20s retries a failing as-overview held the whole RPKI
+            # result back by 31 seconds or more.
+            data = await self._ripestat("as-overview", {"resource": f"AS{asn}"}, client, quick=True)
+        except _LookupError as e:
+            log.warning("%s: no holder name for AS%s (%s)", self.name, asn, e)
+            return None
+        holder = data.get("holder")
+        return holder.strip() or None if isinstance(holder, str) else None
+
     async def _name_holders(self, routes: list[_Route], client: httpx.AsyncClient) -> None:
         """Best effort: who operates each origin AS. Never fails the scan."""
         asns = sorted({r.origin for r in routes})
-
-        async def holder(asn: str) -> str | None:
-            try:
-                # quick: this only names the operator, and with the default
-                # 3/8/20s retries a failing as-overview held the whole RPKI
-                # result back by 31 seconds or more.
-                data = await self._ripestat("as-overview", {"resource": f"AS{asn}"}, client, quick=True)
-            except _LookupError as e:
-                log.warning("%s: no holder name for AS%s (%s)", self.name, asn, e)
-                return None
-            holder = data.get("holder")
-            return holder.strip() or None if isinstance(holder, str) else None
-
-        names = dict(zip(asns, await _gather(*(holder(a) for a in asns))))
+        names = dict(zip(asns, await _gather(*(self.holder_name(a, client) for a in asns))))
         for r in routes:
             r.holder = names.get(r.origin)
 

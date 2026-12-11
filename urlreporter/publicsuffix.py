@@ -152,6 +152,28 @@ def parent_domains(host: str) -> list[str]:
     return [".".join(labels[i:]) for i in range(depth + 1)]
 
 
+# Most names a scanner's DNS walk will query. A hostname may have 127 labels,
+# and both walks ask DoH about every name: a 253-character host sent email
+# authentication ~386 concurrent queries and held CAA for minutes, from the
+# server's one address, which Cloudflare may then rate-limit for everyone.
+MAX_WALK = 10
+# Of those, how many are kept from the root end, where records usually live.
+_WALK_TAIL = 4
+
+
+def bounded_walk(names: list[str], limit: int = MAX_WALK) -> list[str]:
+    """A closest-first walk cut to `limit` names: the closest ones and the few
+    nearest the root (the apex and above), dropping the middle. Real hostnames
+    are far shorter, so only a deliberately deep one loses anything.
+
+    For the scanners only. Redaction (`web`) must keep the full list, since
+    every parent of a hidden host is hidden too."""
+    if len(names) <= limit:
+        return names
+    tail = min(_WALK_TAIL, limit)
+    return names[: limit - tail] + names[-tail:]
+
+
 def ancestor_domains(host: str) -> list[str]:
     """`host` and every parent down to the two-label boundary, closest first.
 

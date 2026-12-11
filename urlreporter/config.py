@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import ipaddress
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -23,6 +24,11 @@ class Config:
     stats_hide_hostnames: bool
     ga_measurement_id: str
     source_files: list[Path]
+    # SSRF_EXTRA_BLOCKED: public ranges the web surface refuses to scan.
+    ssrf_extra_blocked: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = field(
+        default_factory=tuple)
+    # STATS_ENABLED=false turns /stats and its two exports into 404s.
+    stats_enabled: bool = True
 
 
 def _as_bool(value: str | None, default: bool = False) -> bool:
@@ -49,8 +55,23 @@ _RECOGNIZED_KEYS: tuple[str, ...] = (
     "SSL_LABS_USE_CACHE",
     "HTTP_USER_AGENT",
     "STATS_HIDE_HOSTNAMES",
+    "STATS_ENABLED",
     "GA_MEASUREMENT_ID",
+    "SSRF_EXTRA_BLOCKED",
 )
+
+
+def _parse_networks(value: str | None) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """SSRF_EXTRA_BLOCKED: addresses or CIDR ranges, separated by commas or
+    spaces. A bad entry raises rather than being skipped: a typo here would
+    otherwise leave the address it meant to block open, with nothing to say so."""
+    networks = []
+    for entry in (value or "").replace(",", " ").split():
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError as e:
+            raise ValueError(f"SSRF_EXTRA_BLOCKED: {entry!r} is not an address or range ({e}).") from e
+    return tuple(networks)
 
 
 def load_config(config_path: Path | None = None) -> Config:
@@ -115,6 +136,8 @@ def load_config(config_path: Path | None = None) -> Config:
         ssl_labs_use_cache=_as_bool(merged.get("SSL_LABS_USE_CACHE"), True),
         user_agent=(merged.get("HTTP_USER_AGENT") or "").strip() or DEFAULT_USER_AGENT,
         stats_hide_hostnames=_as_bool(merged.get("STATS_HIDE_HOSTNAMES"), False),
+        stats_enabled=_as_bool(merged.get("STATS_ENABLED"), True),
         ga_measurement_id=(merged.get("GA_MEASUREMENT_ID") or "").strip(),
         source_files=used,
+        ssrf_extra_blocked=_parse_networks(merged.get("SSRF_EXTRA_BLOCKED")),
     )

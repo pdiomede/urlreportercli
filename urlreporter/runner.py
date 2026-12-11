@@ -15,7 +15,7 @@ from .registration import RegistrationInfo, fetch_registration
 from .scanners import REGISTRY
 from .scanners._retry import describe_exc
 from .scanners.base import Finding, ScanResult, SEVERITY_ORDER
-from .transport import CappedTransport
+from .transport import CappedTransport, IPAddress, pinned_http_transport
 
 ProgressCallback = Callable[[dict], Awaitable[None] | None]
 RequestHook = Callable[[httpx.Request], Awaitable[None]]
@@ -111,8 +111,13 @@ async def run_scans(
     on_event: ProgressCallback | None = None,
     logger: logging.Logger | None = None,
     request_hook: RequestHook | None = None,
+    block_address: Callable[[IPAddress], bool] | None = None,
 ) -> Report:
     """Run all enabled scanners in parallel.
+
+    `block_address`, from the web surface only, pins every connection: a
+    socket opens only to an address it returns False for (see
+    `transport.PinningBackend`). The CLI passes none and connects anywhere.
 
     `on_event` is invoked (sync or async) with dict events:
       - {"type": "start", "scanners": [name, ...], "total": N}
@@ -157,8 +162,9 @@ async def run_scans(
 
     registration: RegistrationInfo | None = None
     # CappedTransport bounds every response body; see `transport`.
+    inner = pinned_http_transport(block_address) if block_address is not None else None
     async with httpx.AsyncClient(timeout=timeout, headers=headers, event_hooks=event_hooks,
-                                 transport=CappedTransport()) as client:
+                                 transport=CappedTransport(inner)) as client:
         registration_task = asyncio.create_task(fetch_registration(url, client))
         starts: dict[asyncio.Task, tuple[str, float]] = {}
         pending: set[asyncio.Task] = set()

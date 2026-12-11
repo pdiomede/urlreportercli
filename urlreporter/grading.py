@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -100,6 +101,18 @@ SCANNER_WEIGHTS: dict[str, float] = {
 DEFAULT_WEIGHT = 1.0
 
 
+def weighted_mean(scores: Iterable[tuple[str, float]]) -> int | None:
+    """Whole-number weighted mean of (scanner name, score) pairs, or None for
+    no pairs. Shared by a scan's overall score and by /stats, which re-scores
+    two scans of a site over the checks they have in common."""
+    total = total_w = 0.0
+    for name, score in scores:
+        w = SCANNER_WEIGHTS.get(name, DEFAULT_WEIGHT)
+        total += score * w
+        total_w += w
+    return round(total / total_w) if total_w else None
+
+
 def aggregate_score(results: list[ScanResult]) -> tuple[int | None, str]:
     """Return (overall_score, overall_letter). Score is None when nothing graded.
 
@@ -107,15 +120,9 @@ def aggregate_score(results: list[ScanResult]) -> tuple[int | None, str]:
     come from SCANNER_WEIGHTS keyed by `ScanResult.scanner` (the display name).
     Scanners without an explicit weight fall back to DEFAULT_WEIGHT.
     """
-    weighted: list[tuple[float, float]] = []
-    for r in results:
-        if not r.ok or r.score is None:
-            continue
-        w = SCANNER_WEIGHTS.get(r.scanner, DEFAULT_WEIGHT)
-        weighted.append((float(r.score), w))
-    if not weighted:
+    rounded = weighted_mean(
+        (r.scanner, float(r.score)) for r in results if r.ok and r.score is not None
+    )
+    if rounded is None:
         return None, "?"
-    total_w = sum(w for _, w in weighted)
-    avg = sum(s * w for s, w in weighted) / total_w if total_w else 0.0
-    rounded = round(avg)
     return rounded, score_to_letter(rounded)

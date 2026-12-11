@@ -1,4 +1,4 @@
-__version__ = "1.1.3"
+__version__ = "1.1.7"
 
 APP_NAME = "Url Reporter"
 AUTHOR_NAME = "Paolo Diomede"

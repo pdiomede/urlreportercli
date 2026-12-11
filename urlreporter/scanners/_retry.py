@@ -6,6 +6,8 @@ from typing import Awaitable, Callable
 
 import httpx
 
+from ..transport import SSRFBlocked
+
 # HTTP statuses considered transient and worth retrying. We deliberately
 # include 404 because some upstreams (crt.sh under load) return 404 for valid
 # queries until their cache warms; same for 408 (request timeout).
@@ -86,6 +88,11 @@ async def retry_request(
             if logger is not None:
                 logger.warning("%s: network error %s", label, _format_exc(e))
             if not retry_timeouts and isinstance(e, httpx.TimeoutException):
+                break
+            if isinstance(e, SSRFBlocked):
+                # Blocked by the web surface's SSRF guard: the same request
+                # would be blocked again, and every retry used to resolve the
+                # name afresh, which is a rebinding DNS server's next chance.
                 break
             continue
         if resp.status_code in transient_statuses:
